@@ -1,9 +1,30 @@
 import { Product } from "../models.js";
+import path from "path";
+import { v4 } from "uuid";
+import { fileURLToPath } from "url";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 class ProductController {
   async create(req, res) {
     console.log(req.body);
-    const product = await Product.create(req.body);
+    const photo = req.files?.photo;
+    let image = null;
+    if (photo) {
+      const photoName = v4() + photo.name;
+      await photo.mv(path.join(__dirname, "..", "uploads", photoName));
+      image = "/uploads/" + photoName;
+    }
+    const newProduct = {
+      name: req.body.name,
+      description: req.body.description,
+      image,
+      price: req.body.price,
+      stock_quantity: req.body.stock_quantity,
+    };
+
+    const product = await Product.create(newProduct);
     res.status(201).json(product);
   }
 

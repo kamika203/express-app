@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="ru">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -14,17 +14,13 @@
         max-width: 900px;
         background-color: #a097d3;
       }
-
       .card {
         background: #fff;
         border-radius: 8px;
         padding: 20px;
-        border-radius: rgb(167, 28, 172);
-        border-width: 3px;
-        border-style: solid;
+        border: 3px solid rgb(167, 28, 172);
         margin-bottom: 8px;
       }
-
       input,
       select,
       textarea {
@@ -33,9 +29,14 @@
         border: 1px solid #ccc;
         border-radius: 6px;
         margin-bottom: 8px;
+        font: inherit;
       }
       textarea {
         min-height: 150px;
+        font-family: monospace;
+      }
+      textarea.h-small {
+        min-height: 80px;
       }
       .row {
         display: flex;
@@ -48,10 +49,25 @@
         background: #9b06c0;
         color: #fff;
         padding: 10px 20px;
+        border: none;
         border-radius: 6px;
+        cursor: pointer;
+        font: inherit;
       }
       button:hover {
         background: #d81daf;
+      }
+      button:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      button.secondary {
+        background: #6b7280;
+        padding: 6px 12px;
+        font-size: 13px;
+      }
+      button.secondary:hover {
+        background: #4b5563;
       }
       .status {
         display: inline-block;
@@ -69,6 +85,10 @@
         background: #fee2e2;
         color: #991b1b;
       }
+      .status.info {
+        background: #dbeafe;
+        color: #1e40af;
+      }
       pre {
         background: #1e293b;
         color: #e2e8f0;
@@ -79,6 +99,20 @@
         max-height: 400px;
         white-space: pre-wrap;
         word-break: break-word;
+      }
+      .hint {
+        font-size: 13px;
+        color: #555;
+        margin: -4px 0 8px;
+      }
+      .preview {
+        max-width: 120px;
+        border-radius: 6px;
+        display: none;
+        margin-bottom: 8px;
+      }
+      h3 {
+        margin: 12px 0 6px;
       }
     </style>
   </head>
@@ -100,25 +134,63 @@
           <input id="url" value="http://localhost:3000/api/users" />
         </div>
       </div>
-      Примеры: /users, /users/1, /categories, /products, /orders, /reviews,
-      /order_items
+      <p class="hint">
+        Примеры: /api/users, /api/users/1, /api/categories, /api/products,
+        /api/orders
+      </p>
+
+      <h3>Authorization (Bearer-токен)</h3>
+      <input
+        id="auth"
+        placeholder="вставь JWT сюда — добавится как Authorization: Bearer ..."
+      />
+      <p class="hint">
+        Оставь пустым для анонимных запросов. Кнопка ниже — вставить из
+        localStorage (после логина).
+      </p>
+      <div style="margin-bottom: 8px">
+        <button class="secondary" id="loadAuth">Взять из localStorage</button>
+        <button class="secondary" id="clearAuth">Очистить</button>
+      </div>
+
+      <h3>Дополнительные заголовки</h3>
+      <textarea
+        id="headers"
+        class="h-small"
+        placeholder="По одному на строку, формат Key: Value
+# строки с # — комментарии
+X-Debug: 1
+Accept-Language: ru"
+      ></textarea>
+      <p class="hint">
+        <b>Внимание:</b> при отправке с файлом (multipart/form-data) НЕ добавляй
+        сюда <code>Content-Type</code> — браузер сам подставит нужный boundary.
+      </p>
 
       <h3>Тело запроса (JSON, для POST/PUT)</h3>
       <textarea id="body">
-        {
-        "email": "test@test.com",
-        "password": "12345",
-        "first_name": "Ivan",
-        "last_name": "Ivanov",
-        "avatar": "avatar.png"
-        }
-        </textarea
+{
+  "email": "test@test.com",
+  "password": "12345",
+  "first_name": "Ivan",
+  "last_name": "Ivanov"
+}</textarea
       >
+
+      <h3>Файл (поле <code>photo</code>)</h3>
+      <input id="file" type="file" accept="image/*" />
+      <img id="preview" class="preview" alt="preview" />
+      <p class="hint">
+        Если файл выбран и метод POST/PUT — запрос уйдёт как
+        <code>multipart/form-data</code>, ключи из JSON станут полями формы.
+      </p>
 
       <div class="card">
         <h3 style="margin-top: 0">Ответ</h3>
         <div id="status"></div>
         <pre id="output">Здесь будет ответ сервера…</pre>
+        <h3>Заголовки ответа</h3>
+        <pre id="resHeaders">—</pre>
       </div>
 
       <button id="send">Отправить</button>
@@ -127,34 +199,133 @@
     <script>
       const $method = document.getElementById("method");
       const $url = document.getElementById("url");
+      const $auth = document.getElementById("auth");
+      const $headers = document.getElementById("headers");
       const $body = document.getElementById("body");
+      const $file = document.getElementById("file");
+      const $preview = document.getElementById("preview");
       const $send = document.getElementById("send");
       const $status = document.getElementById("status");
       const $output = document.getElementById("output");
+      const $resHeaders = document.getElementById("resHeaders");
+      const $loadAuth = document.getElementById("loadAuth");
+      const $clearAuth = document.getElementById("clearAuth");
+
+      // ---------- вспомогательное ----------
+
+      function setStatus(kind, text) {
+        $status.className = "status " + kind;
+        $status.textContent = text;
+      }
+
+      // "A: 1\nB: 2" -> { A: "1", B: "2" }
+      function parseHeaders(text) {
+        const out = {};
+        for (const raw of text.split(/\r?\n/)) {
+          const line = raw.trim();
+          if (!line || line.startsWith("#")) continue;
+          const idx = line.indexOf(":");
+          if (idx === -1) continue;
+          const key = line.slice(0, idx).trim();
+          const value = line.slice(idx + 1).trim();
+          if (key) out[key] = value;
+        }
+        return out;
+      }
+
+      $file.addEventListener("change", () => {
+        const f = $file.files[0];
+        if (!f) {
+          $preview.style.display = "none";
+          $preview.removeAttribute("src");
+          return;
+        }
+        $preview.src = URL.createObjectURL(f);
+        $preview.style.display = "block";
+      });
+
+      $loadAuth.addEventListener("click", () => {
+        const t = localStorage.getItem("token") || "";
+        $auth.value = t;
+      });
+      $clearAuth.addEventListener("click", () => {
+        $auth.value = "";
+      });
+
+      // ---------- отправка ----------
 
       $send.addEventListener("click", async () => {
         const method = $method.value;
         const url = $url.value.trim();
         const bodyText = $body.value.trim();
+        const file = $file.files[0];
+        const hasBody = method === "POST" || method === "PUT";
 
-        const options = {
-          method,
-          headers: { "Content-Type": "application/json" },
-        };
+        // Собираем заголовки
+        const headers = parseHeaders($headers.value);
 
-        // Тело нужно только для POST и PUT
-        if ((method === "POST" || method === "PUT") && bodyText) {
-          try {
-            JSON.parse(bodyText); // проверка на валидный JSON
-            options.body = bodyText;
-          } catch (e) {
-            $status.className = "status err";
-            $status.textContent = "Ошибка: невалидный JSON в теле запроса";
-            $output.textContent = e.message;
-            $send.disabled = false;
-            return;
-          }
+        const token = $auth.value.trim();
+        if (token) {
+          headers["Authorization"] = token.startsWith("Bearer ")
+            ? token
+            : "Bearer " + token;
         }
+
+        const options = { method, headers };
+
+        if (hasBody && file) {
+          // ---------- multipart/form-data ----------
+          const fd = new FormData();
+
+          if (bodyText) {
+            let parsed;
+            try {
+              parsed = JSON.parse(bodyText);
+            } catch (e) {
+              return setStatus("err", "Невалидный JSON: " + e.message);
+            }
+            for (const [k, v] of Object.entries(parsed)) {
+              if (v === null || v === undefined) continue;
+              fd.append(
+                k,
+                typeof v === "object" ? JSON.stringify(v) : String(v),
+              );
+            }
+          }
+
+          fd.append("photo", file);
+          options.body = fd;
+
+          // Content-Type НЕ ставим — браузер сам подставит boundary.
+          // Если пользователь вписал его вручную — предупредим.
+          const ctKey = Object.keys(headers).find(
+            (k) => k.toLowerCase() === "content-type",
+          );
+          if (ctKey) {
+            return setStatus(
+              "err",
+              "Убери Content-Type из заголовков при отправке файла — иначе boundary не добавится",
+            );
+          }
+        } else if (hasBody && bodyText) {
+          // ---------- обычный JSON ----------
+          try {
+            JSON.parse(bodyText);
+          } catch (e) {
+            return setStatus("err", "Невалидный JSON: " + e.message);
+          }
+          options.body = bodyText;
+
+          // ставим JSON, только если пользователь сам не задал Content-Type
+          const hasCT = Object.keys(headers).some(
+            (k) => k.toLowerCase() === "content-type",
+          );
+          if (!hasCT) headers["Content-Type"] = "application/json";
+        }
+
+        $send.disabled = true;
+        setStatus("info", "Отправка…");
+        $resHeaders.textContent = "—";
 
         try {
           const res = await fetch(url, options);
@@ -167,15 +338,16 @@
             data = text;
           }
 
-          const ok = res.ok;
-          $status.className = "status " + (ok ? "ok" : "err");
-          $status.textContent = `${res.status} ${res.statusText}`;
-
+          setStatus(res.ok ? "ok" : "err", `${res.status} ${res.statusText}`);
           $output.textContent =
             typeof data === "string" ? data : JSON.stringify(data, null, 2);
+
+          // заголовки ответа — удобно для отладки (WWW-Authenticate, Location и т.п.)
+          const rh = [];
+          res.headers.forEach((v, k) => rh.push(`${k}: ${v}`));
+          $resHeaders.textContent = rh.join("\n") || "—";
         } catch (err) {
-          $status.className = "status err";
-          $status.textContent = "Сетевая ошибка";
+          setStatus("err", "Сетевая ошибка");
           $output.textContent = err.message;
         } finally {
           $send.disabled = false;

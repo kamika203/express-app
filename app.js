@@ -11,13 +11,15 @@ import {
   Order_item,
 } from "./models.js";
 import { router } from "./router/index.js";
+import fileUpload from "express-fileupload";
 
 const app = express();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 app.use(express.json());
+app.use(fileUpload({}));
+app.use("/uploads", express.static("uploads"));
 app.use("/api", router);
-const PORT = 3000;
 
 app.get("/test", (req, res) => {
   res.sendFile(path.join(__dirname, "test.html"));
@@ -121,6 +123,6 @@ seq.sync({ alter: true }).then((result) => {
   console.log("database connected");
 });
 
-app.listen(PORT, () => {
-  console.log("Сервер запущен на  порту ", PORT);
+app.listen(process.env.PORT, () => {
+  console.log("Сервер запущен на  порту ", process.env.PORT);
 });

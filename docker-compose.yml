@@ -1,0 +1,55 @@
+services:
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: my_mssql_cont
+    environment:
+      - ACCEPT_EULA=Y
+      - MSSQL_SA_PASSWORD=YourStrong!Pass123
+      - MSSQL_DB=my_db
+    ports:
+      - "1433:1433"
+    volumes:
+      - mssql_data:/var/opt/mssql
+    networks:
+      - my_mssql_net
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'YourStrong!Pass123' -Q 'SELECT 1' -C || exit 1",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  adminer:
+    image: dockette/adminer:mssql
+    container_name: adminer_cont
+    ports:
+      - "8080:80" # Внутренний порт этого образа - 80
+    networks:
+      - my_mssql_net
+    depends_on:
+      - mssql
+
+  app:
+    build: . # Собирает образ из Dockerfile в текущей папке
+    image: app:01
+    container_name: app_cont
+    ports:
+      - "5000:3000"
+    env_file:
+      - .env # Передает переменные из вашего .env файла
+    networks:
+      - my_mssql_net
+    depends_on:
+      mssql:
+        condition: service_healthy # Ждем, пока база пройдет healthcheck, иначе приложение упадет
+
+networks:
+  my_mssql_net:
+    driver: bridge
+
+volumes:
+  mssql_data:

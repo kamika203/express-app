@@ -1,0 +1,14 @@
+HOST=localhost
+PORT=3000
+
+DBPORT =1433
+DBHOST=localhost
+DBUSER=sa
+DBPASSWORD=StrongPass123!
+DBNAME=store
+PRIVATE_KEY= secret
+
+MAIL_HOST=smtp.mail.ru
+MAIL_PORT = 465
+MAIL_USER=testkamillash@mail.ru
+MAIL_PASSWORD = 9Plw4B8myo4cz4OvRNLh

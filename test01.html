@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Test</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 20px auto;
+        padding: 0 20px;
+        max-width: 900px;
+        background-color: #a097d3;
+      }
+      .card {
+        background: #fff;
+        border-radius: 8px;
+        padding: 20px;
+        /* было border-radius: rgb(...) — невалидно */
+        border-color: rgb(167, 28, 172);
+        border-width: 3px;
+        border-style: solid;
+        margin-bottom: 8px;
+      }
+      input,
+      select,
+      textarea {
+        width: 100%;
+        padding: 8px 10px;
+        border: 1px solid #ccc;
+        border-radius: 6px;
+        margin-bottom: 8px;
+        font: inherit;
+      }
+      textarea {
+        min-height: 150px;
+        font-family: monospace;
+      }
+      .row {
+        display: flex;
+        gap: 10px;
+      }
+      .row > div {
+        flex: 1;
+      }
+      button {
+        background: #9b06c0;
+        color: #fff;
+        padding: 10px 20px;
+        border: none;
+        border-radius: 6px;
+        cursor: pointer;
+        font: inherit;
+      }
+      button:hover {
+        background: #d81daf;
+      }
+      button:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      .status {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 4px;
+        font-weight: 700;
+        font-size: 13px;
+        margin-bottom: 10px;
+      }
+      .status.ok {
+        background: #dcfce7;
+        color: #166534;
+      }
+      .status.err {
+        background: #fee2e2;
+        color: #991b1b;
+      }
+      pre {
+        background: #1e293b;
+        color: #e2e8f0;
+        padding: 14px;
+        border-radius: 6px;
+        overflow-x: auto;
+        font-size: 13px;
+        max-height: 400px;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .hint {
+        font-size: 13px;
+        color: #555;
+        margin: -4px 0 8px;
+      }
+      .preview {
+        max-width: 120px;
+        border-radius: 6px;
+        display: none;
+        margin-bottom: 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Тестовая страница</h1>
+    <div class="card">
+      <div class="row">
+        <div>
+          <h3>Метод</h3>
+          <select id="method">
+            <option>GET</option>
+            <option>POST</option>
+            <option>PUT</option>
+            <option>DELETE</option>
+          </select>
+        </div>
+        <div style="flex: 3">
+          <h3>URL</h3>
+          <input id="url" value="http://localhost:3000/api/users" />
+        </div>
+      </div>
+      <p class="hint">
+        Примеры: /users, /users/1, /categories, /products, /orders, /reviews,
+        /order_items
+      </p>
+
+      <h3>Тело запроса (JSON, для POST/PUT)</h3>
+      <textarea id="body">
+{
+  "email": "test@test.com",
+  "password": "12345",
+  "first_name": "Ivan",
+  "last_name": "Ivanov"
+}</textarea
+      >
+      <p class="hint">
+        Поле <code>avatar</code> убрано — его теперь выставляет сервер из
+        загруженного файла.
+      </p>
+
+      <h3>Файл (поле <code>photo</code>)</h3>
+      <input id="file" type="file" accept="image/*" />
+      <img id="preview" class="preview" alt="preview" />
+      <p class="hint">
+        Если файл выбран и метод POST/PUT — запрос уйдёт как
+        <code>multipart/form-data</code>, а ключи из JSON выше станут полями
+        формы.
+      </p>
+
+      <div class="card">
+        <h3 style="margin-top: 0">Ответ</h3>
+        <div id="status"></div>
+        <pre id="output">Здесь будет ответ сервера…</pre>
+      </div>
+
+      <button id="send">Отправить</button>
+    </div>
+
+    <script>
+      const $method = document.getElementById("method");
+      const $url = document.getElementById("url");
+      const $body = document.getElementById("body");
+      const $file = document.getElementById("file");
+      const $preview = document.getElementById("preview");
+      const $send = document.getElementById("send");
+      const $status = document.getElementById("status");
+      const $output = document.getElementById("output");
+
+      $file.addEventListener("change", () => {
+        const f = $file.files[0];
+        if (!f) {
+          $preview.style.display = "none";
+          $preview.removeAttribute("src");
+          return;
+        }
+        $preview.src = URL.createObjectURL(f);
+        $preview.style.display = "block";
+      });
+
+      function setError(msg, detail = "") {
+        $status.className = "status err";
+        $status.textContent = msg;
+        if (detail) $output.textContent = detail;
+      }
+
+      $send.addEventListener("click", async () => {
+        const method = $method.value;
+        const url = $url.value.trim();
+        const bodyText = $body.value.trim();
+        const file = $file.files[0];
+        const hasBody = method === "POST" || method === "PUT";
+
+        const options = { method };
+
+        if (hasBody && file) {
+          // ---------- multipart/form-data ----------
+          const fd = new FormData();
+
+          if (bodyText) {
+            let parsed;
+            try {
+              parsed = JSON.parse(bodyText);
+            } catch (e) {
+              return setError(
+                "Ошибка: невалидный JSON в теле запроса",
+                e.message,
+              );
+            }
+            for (const [key, value] of Object.entries(parsed)) {
+              if (value === null || value === undefined) continue;
+              fd.append(
+                key,
+                typeof value === "object"
+                  ? JSON.stringify(value)
+                  : String(value),
+              );
+            }
+          }
+
+          fd.append("photo", file); // имя поля = req.files.photo
+          options.body = fd;
+          // ВАЖНО: Content-Type НЕ ставим — браузер сам добавит boundary
+        } else if (hasBody && bodyText) {
+          // ---------- обычный JSON ----------
+          try {
+            JSON.parse(bodyText);
+          } catch (e) {
+            return setError(
+              "Ошибка: невалидный JSON в теле запроса",
+              e.message,
+            );
+          }
+          options.body = bodyText;
+          options.headers = { "Content-Type": "application/json" };
+        }
+
+        $send.disabled = true;
+        $status.className = "status";
+        $status.textContent = "Отправка…";
+
+        try {
+          const res = await fetch(url, options);
+          const text = await res.text();
+
+          let data;
+          try {
+            data = JSON.parse(text);
+          } catch {
+            data = text;
+          }
+
+          $status.className = "status " + (res.ok ? "ok" : "err");
+          $status.textContent = `${res.status} ${res.statusText}`;
+          $output.textContent =
+            typeof data === "string" ? data : JSON.stringify(data, null, 2);
+        } catch (err) {
+          setError("Сетевая ошибка", err.message);
+        } finally {
+          $send.disabled = false;
+        }
+      });
+    </script>
+  </body>
+</html>

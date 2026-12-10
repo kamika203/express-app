@@ -11,6 +11,12 @@ const seq = new Sequelize(
     port: Number(process.env.DBPORT),
     dialect: "mssql",
     logging: console.log,
+    dialectOptions: {
+      options: {
+        encrypt: true,
+        trustServerCertificate: true,
+      },
+    },
   },
 );
 
